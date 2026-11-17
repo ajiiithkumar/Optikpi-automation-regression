@@ -956,7 +956,7 @@ Then('Filter the Audience with the saved Audience title from {string}', async fu
 });
 
 Then('Click the modal submit button and wait for the download to complete', async function (this: PlaywrightWorld) {
-    const filePath = await getAudiencePage(this).clickModalSubmitAndWaitForDownload();
+    const filePath = await getAudiencePage(this).clickModalSubmitAndWaitForDownload(this['currentAudienceTitle']);
     this['downloadedCsvPath'] = filePath;
     ExtentTestManager.logPass(`Download completed. File saved to: ${filePath}`);
 });

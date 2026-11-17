@@ -1178,7 +1178,8 @@ export class AudiencePage extends BasePage {
         throw new Error('clickModalSubmit: no visible submit button found');
     }
 
-    async clickModalSubmitAndWaitForDownload(): Promise<string> {
+    /** audienceTitle: the audience being downloaded; its ID is the zip password. */
+    async clickModalSubmitAndWaitForDownload(audienceTitle?: string): Promise<string> {
         const btn = this.page.locator(this.sel.downloadGenerateBtn).first();
         await btn.waitFor({ state: 'visible', timeout: 8000 });
         const [download] = await Promise.all([
@@ -1190,8 +1191,9 @@ export class AudiencePage extends BasePage {
         const path = require('path');
         const rawPath = path.join(os.tmpdir(), 'audience-download-' + Date.now() + '.bin');
         await download.saveAs(rawPath);
-        // The customer list now downloads as a zip protected with the brand's workspace ID; older builds send a plain CSV.
-        const targetPath = await this.extractCsvFromDownload(rawPath);
+        // The customer list downloads as a zip protected with the audience ID (earlier builds: the workspace ID;
+        // older builds: a plain CSV).
+        const targetPath = await this.extractCsvFromDownload(rawPath, audienceTitle);
         console.log('[Download] CSV ready at: ' + targetPath);
         await this.pause(1000);
         // Ensure the download modal is closed so it doesn't block downstream actions
@@ -1206,9 +1208,10 @@ export class AudiencePage extends BasePage {
 
     /**
      * Returns a CSV path for a downloaded customer list. A plain CSV is renamed to .csv; a zip is opened with the
-     * workspace ID as password and its first .csv entry is written next to it. The workspace ID is never logged.
+     * audience ID as password (falling back to the workspace ID used by earlier builds) and its first .csv entry is
+     * written next to it. The passwords are never logged.
      */
-    private async extractCsvFromDownload(rawPath: string): Promise<string> {
+    private async extractCsvFromDownload(rawPath: string, audienceTitle?: string): Promise<string> {
         const fs = require('fs');
         const data: Buffer = fs.readFileSync(rawPath);
         const csvPath = rawPath.replace(/\.bin$/, '.csv');
@@ -1217,26 +1220,42 @@ export class AudiencePage extends BasePage {
             fs.renameSync(rawPath, csvPath);
             return csvPath;
         }
-        const password = await this.getWorkspaceId();
+        const candidates: { label: string; password: string }[] = [];
+        if (audienceTitle) candidates.push({ label: 'audience ID', password: await this.getAudienceIdByTitle(audienceTitle) });
+        candidates.push({ label: 'workspace ID', password: await this.getWorkspaceId() });
         const { ZipReader, Uint8ArrayReader, Uint8ArrayWriter } = require('@zip.js/zip.js');
-        const reader = new ZipReader(new Uint8ArrayReader(new Uint8Array(data)), { password });
         try {
-            const entries = await reader.getEntries();
-            const csvEntry = entries.find((e: any) => !e.directory && /\.csv$/i.test(e.filename));
-            if (!csvEntry) throw new Error(`Downloaded zip has no .csv file (entries: ${entries.map((e: any) => e.filename).join(', ') || 'none'})`);
-            let content: Uint8Array;
-            try {
-                content = await csvEntry.getData(new Uint8ArrayWriter());
-            } catch (err) {
-                throw new Error(`Could not open the downloaded zip with the workspace ID as password: ${String(err)}`);
+            for (const { label, password } of candidates) {
+                const reader = new ZipReader(new Uint8ArrayReader(new Uint8Array(data)), { password });
+                try {
+                    const entries = await reader.getEntries();
+                    const csvEntry = entries.find((e: any) => !e.directory && /\.csv$/i.test(e.filename));
+                    if (!csvEntry) throw new Error(`Downloaded zip has no .csv file (entries: ${entries.map((e: any) => e.filename).join(', ') || 'none'})`);
+                    const content: Uint8Array | undefined = await csvEntry.getData(new Uint8ArrayWriter()).catch(() => undefined);
+                    if (!content) continue;
+                    fs.writeFileSync(csvPath, Buffer.from(content));
+                    ExtentTestManager.logInfo(`Customer list downloaded as a password-protected zip; extracted the CSV with the ${label}`);
+                    return csvPath;
+                } finally {
+                    await reader.close();
+                }
             }
-            fs.writeFileSync(csvPath, Buffer.from(content));
         } finally {
-            await reader.close();
             fs.unlinkSync(rawPath);
         }
-        ExtentTestManager.logInfo('Customer list downloaded as a password-protected zip; extracted the CSV with the workspace ID');
-        return csvPath;
+        throw new Error(`Could not open the downloaded zip with the ${candidates.map((c) => c.label).join(' or the ')} as password`);
+    }
+
+    /** ID of the audience with this exact title, from the audience list API (it is the customer list zip password). */
+    private async getAudienceIdByTitle(title: string): Promise<string> {
+        const params = new URLSearchParams({ page: '1', pageSize: '5', tab: 'all', search: title });
+        const url = new URL(`/en/api/audience?${params.toString()}`, this.page.url()).toString();
+        const res = await this.page.request.get(url);
+        if (!res.ok()) throw new Error(`Could not read the audience ID: GET /en/api/audience -> ${res.status()}`);
+        const body = await res.json();
+        const record = (body?.data?.records ?? []).find((r: any) => r.name === title);
+        if (!record?.id) throw new Error(`Could not read the audience ID: no audience named "${title}" in /en/api/audience`);
+        return String(record.id);
     }
 
     /** Status and total customer count of the audience with this exact title, from the audience list API. */
