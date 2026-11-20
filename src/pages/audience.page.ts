@@ -1363,8 +1363,11 @@ export class AudiencePage extends BasePage {
     }
 
     async isHistoryLogVisible(): Promise<boolean> {
+        // isVisible() checks once and does not wait; the history rows load after the panel opens.
         return this.page.locator(this.sel.historyLogEntry).first()
-            .isVisible({ timeout: 10000 }).catch(() => false);
+            .waitFor({ state: 'visible', timeout: 15000 })
+            .then(() => true)
+            .catch(() => false);
     }
 
     // REG-AUD-20  View Report
