@@ -5,6 +5,7 @@ import { ExtentTestManager } from '../utils/extent-test-manager';
 import * as Helper from '../utils/helper';
 import { releaseLock } from '../utils/user-pool';
 import { PlaywrightWorld } from './world';
+import { drainAppMessages } from '../utils/app-error-watcher';
 
 let sharedBrowser: Browser | null = null;
 
@@ -109,6 +110,14 @@ Before(async function (this: any, scenario: any) {
 AfterStep(async function (this: PlaywrightWorld, { result, pickleStep }: any) {
     const status = result.status;
     const stepText = pickleStep.text;
+
+    // What the app showed (alerts/toasts) or returned (failed API calls) during this step.
+    const appMessages = drainAppMessages(this.appMessages);
+    if (status === Status.FAILED) {
+        for (const message of appMessages) {
+            await ExtentTestManager.logFail(`App showed during this step: ${message}`);
+        }
+    }
 
     if (!this.page) return;
 

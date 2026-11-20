@@ -10,6 +10,8 @@ export class LoginPage extends BasePage {
         emailInput:    "//input[@name='email']",
         passwordInput: "//input[@name='password']",
         submitButton:  "//button[@type='submit']",
+        // Red error box under the Sign in button (e.g. "No brand assigned to your account...")
+        loginError:    "//form//*[@role='alert'][string-length(normalize-space()) > 0]",
         rememberMeCheckbox: "//input[@type='checkbox'] | //label[contains(normalize-space(),'Remember for 30 days')]",
         addPasskeyBtn: "//button[contains(normalize-space(),'Add passkey')]",
         continueWithoutPasskeyBtn: "//button[contains(normalize-space(),'Continue without a passkey')]",
@@ -27,6 +29,13 @@ export class LoginPage extends BasePage {
     /** Navigate to the base URL and wait for the page to fully load (React hydrated). */
     async goto() {
         await this.page.goto(this.baseUrl, { waitUntil: 'load' });
+    }
+
+    /** Text of the error shown on the login form, or null when there is none. */
+    async getLoginErrorText(): Promise<string | null> {
+        if (!(await this.isVisible(this.sel.loginError, 500))) return null;
+        const text = await this.getText(this.sel.loginError, 2000).catch((): string => '');
+        return text.replace(/\s+/g, ' ').trim() || null;
     }
 
     /** Check if the login form is visible. */
@@ -130,16 +139,26 @@ export class LoginPage extends BasePage {
             await this.page.keyboard.press('Enter');
         });
 
-        // Wait up to 15s to see where Sign-in redirects us:
+        // Wait up to 15s to see where Sign-in redirects us, or stop early if the form shows an error:
         //   - /en/add-passkey  → passkey setup page
         //   - anything else    → dashboard / main app
-        await this.page.waitForURL(
-            url => url.toString().includes('/add-passkey') ||
-                   (!url.toString().includes('/login') &&
-                    !url.toString().endsWith('/en') &&
-                    !url.toString().endsWith('/en/')),
-            { timeout: 15000 }
-        ).catch(() => {});
+        //   - error alert      → login rejected (e.g. "No brand assigned to your account")
+        await Promise.race([
+            this.page.waitForURL(
+                url => url.toString().includes('/add-passkey') ||
+                       (!url.toString().includes('/login') &&
+                        !url.toString().endsWith('/en') &&
+                        !url.toString().endsWith('/en/')),
+                { timeout: 15000 }
+            ).catch(() => {}),
+            this.waitForVisible(this.sel.loginError, 15000).catch(() => {}),
+        ]);
+
+        const loginError = await this.getLoginErrorText();
+        if (loginError) {
+            // Not retryable: the app refused this account, retrying only burns the step timeout.
+            throw new Error(`Login rejected for ${username}: ${loginError}`);
+        }
 
         // If we landed on the passkey setup page, bypass it
         if (this.page.url().includes('/add-passkey') ||

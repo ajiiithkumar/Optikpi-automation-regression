@@ -5,6 +5,7 @@ import * as path from 'path';
 import { LoginPage } from '../pages/login.page';
 import { NavigationBar } from '../pages/components/navigation-bar.component';
 import { acquireUser } from '../utils/user-pool';
+import { attachAppErrorWatcher } from '../utils/app-error-watcher';
 import { ExtentTestManager } from '../utils/extent-test-manager';
 import { PlaywrightWorld } from '../support/world';
 
@@ -70,6 +71,9 @@ const createSession = async (world: PlaywrightWorld, username: string, password:
 
     if (!world.browser) throw new Error("Browser not initialized");
     const context = await world.browser.newContext(contextOptions);
+    // Record app alerts/toasts and failed API messages from the very first page (including the login page).
+    world.appMessages = world.appMessages || [];
+    await attachAppErrorWatcher(context, world.appMessages);
     const page = await context.newPage();
     
     // Playwright native handler: Automatically detects and closes announcement popup whenever it appears
