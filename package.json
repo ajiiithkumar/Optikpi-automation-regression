@@ -20,6 +20,7 @@
         "slack:report": "node scripts/slack-report.js",
         "cleanup": "node scripts/cleanup-test-data.js",
         "cleanup:dry-run": "node scripts/cleanup-test-data.js --dry-run",
+        "passkey:setup": "ts-node --transpile-only scripts/setup-passkey.ts",
         "casino:register": "ts-node src/utils/run-casino-api.ts register",
         "casino:login": "ts-node src/utils/run-casino-api.ts login",
         "casino:logout": "ts-node src/utils/run-casino-api.ts logout",

@@ -10,6 +10,10 @@ export class LoginPage extends BasePage {
         emailInput:    "//input[@name='email']",
         passwordInput: "//input[@name='password']",
         submitButton:  "//button[@type='submit']",
+        // Passwordless login page (Dec 2026): "Sign in with passkey" / Google / Microsoft
+        loginHeading:  "//*[normalize-space()='Log in to your account']",
+        passkeyButton: "//button[normalize-space()='Sign in with passkey' or .//*[normalize-space()='Sign in with passkey']]",
+        loginOptions:  "//form//button[string-length(normalize-space()) > 0]",
         // Red error box under the Sign in button (e.g. "No brand assigned to your account...")
         loginError:    "//form//*[@role='alert'][string-length(normalize-space()) > 0]",
         rememberMeCheckbox: "//input[@type='checkbox'] | //label[contains(normalize-space(),'Remember for 30 days')]",
@@ -29,6 +33,50 @@ export class LoginPage extends BasePage {
     /** Navigate to the base URL and wait for the page to fully load (React hydrated). */
     async goto() {
         await this.page.goto(this.baseUrl, { waitUntil: 'load' });
+    }
+
+    /** True when the login page is shown (any version: email/password or passkey/SSO). */
+    async isLoginPageVisible(timeout = 1000): Promise<boolean> {
+        return this.isVisible(this.sel.loginHeading, timeout);
+    }
+
+    /** Short description of the login page for error messages, e.g. 'options: "Sign in with passkey", "Sign in with Google"'. */
+    async describeLoginPage(): Promise<string> {
+        const options = await this.page.locator(this.sel.loginOptions).allInnerTexts().catch((): string[] => []);
+        const hasEmail = await this.isVisible(this.sel.emailInput, 500);
+        const list = options.map((o: string) => `"${o.replace(/\s+/g, ' ').trim()}"`).join(', ');
+        return `login page at ${this.page.url()}; options: ${list || 'none'}; email field: ${hasEmail ? 'yes' : 'no'}`;
+    }
+
+    /** True when the login page offers "Sign in with passkey". */
+    async isPasskeyLoginAvailable(): Promise<boolean> {
+        return this.isVisible(this.sel.passkeyButton, 1000);
+    }
+
+    /** True when the old email/password form is shown. */
+    async isPasswordLoginAvailable(): Promise<boolean> {
+        return this.isVisible(this.sel.emailInput, 1000);
+    }
+
+    /**
+     * Click "Sign in with passkey". A virtual authenticator holding the user's passkey must already be attached
+     * to the page (utils/passkey.ts loadPasskey). Throws with the app's message if the login form shows an error.
+     */
+    async loginWithPasskey(username: string): Promise<void> {
+        await this.click(this.sel.passkeyButton, 15000);
+        await Promise.race([
+            this.page.waitForURL(
+                url => !url.toString().includes('/login') &&
+                       !url.toString().endsWith('/en') &&
+                       !url.toString().endsWith('/en/'),
+                { timeout: 30000 }
+            ).catch(() => {}),
+            this.waitForVisible(this.sel.loginError, 30000).catch(() => {}),
+        ]);
+        const loginError = await this.getLoginErrorText();
+        if (loginError) {
+            throw new Error(`Login rejected for ${username}: ${loginError}`);
+        }
     }
 
     /** Text of the error shown on the login form, or null when there is none. */
