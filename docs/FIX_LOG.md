@@ -1,0 +1,90 @@
+# Fix Log
+
+A record of every fix and change to the automation: what broke, why, what we changed, and how we checked it.
+Newest first. Add an entry with every fix commit (see "Fix Requirements" in [`AGENTS.md`](../AGENTS.md)).
+
+Entry template:
+
+```
+## YYYY-MM-DD — <area>: <short title>
+- **Issue:** what failed / what the user saw (scenario tags, error text)
+- **Root cause:** why it failed
+- **Fix:** what was changed
+- **Files:** main files touched
+- **Verified:** what was run and the result (env, scenarios)
+- **Commit:** <hash>
+```
+
+---
+
+## 2026-12-04 — Login: app moved to passkey-only sign-in
+- **Issue:** Every scenario failed at the login step. The login page no longer has email/password, only
+  "Sign in with passkey", Google, Microsoft and "Recover access".
+- **Root cause:** The tests logged in with username + password.
+- **Fix:** Log in with a virtual passkey. Chromium's virtual authenticator (CDP WebAuthn) is loaded with the
+  account's saved passkey before "Sign in with passkey" is clicked. Each account's passkey is registered once with
+  `npm run passkey:setup` (from a saved session, a "Recover access" email link or an invitation link) and stored
+  under `users[].passkeys["<host>"]` in `data/users-config/users.json`. The login step now fails at once with the
+  real reason (no passkey saved for this host, login rejected, still on the login page) instead of timing out.
+- **Files:** `src/utils/passkey.ts`, `src/pages/login.page.ts`, `src/steps/common.steps.ts`,
+  `scripts/setup-passkey.ts`, `package.json`
+- **Verified:** All 12 test accounts log in on Demo; REG-DASH-01 passed (headless and headed).
+- **Commit:** 5e6ac4f
+- **Notes:** Passkeys are per site: only `demo.optikpi.com` is set up. The `USERS_CONFIG_*` GitHub secrets were
+  updated with the passkeys, and `ENV_FILE` must point `BASE_URL` to Demo. Passkeys contain private keys: never
+  commit them.
+
+## 2026-11-20 — Reporting: show app error messages on failed steps
+- **Issue:** Failed steps showed only a Playwright timeout; the app's own error (toast, alert, failed API) was lost.
+  A rejected login ("No brand assigned to your account") retried until the 5-minute timeout.
+- **Root cause:** App messages were not captured; the login error box was not checked.
+- **Fix:** Record every alert/toast/error box and failed API call (status >= 400) per browser context and list them
+  in the report when a step fails. Fail the login at once when the login form shows an error.
+- **Files:** `src/utils/app-error-watcher.ts`, `src/support/hooks.ts`, `src/pages/login.page.ts`,
+  `src/steps/common.steps.ts`
+- **Commit:** 244c99f
+
+## 2026-11-20 — Audience: REG-AUD-19 history log check failed on CI
+- **Issue:** REG-AUD-19 failed on slower CI runs: history log rows "not visible".
+- **Root cause:** `isVisible()` checks once and ignores its timeout, so it ran before the rows loaded.
+- **Fix:** Wait up to 15 s for the first history row.
+- **Files:** `src/pages/audience.page.ts`
+- **Commit:** a9f3000
+
+## 2026-11-17 — Audience: customer-list zip password changed
+- **Issue:** REG-AUD-17 (and dependent REG-AUD-18) failed to open the downloaded customer list.
+- **Root cause:** The zip is now protected with the audience ID instead of the workspace ID.
+- **Fix:** Try the audience ID first, keep the workspace ID as a fallback.
+- **Files:** `src/pages/audience.page.ts`, `src/steps/audience.steps.ts`
+- **Commit:** 1003796
+
+## 2026-11-11 — CI: Chromium install failed
+- **Issue:** All three CI runs failed at "Install Chromium browser".
+- **Root cause:** The runner could not resolve `azure.archive.ubuntu.com`.
+- **Fix:** Point apt at `archive.ubuntu.com`; if system packages still fail, install only the browser.
+- **Files:** `.github/workflows/*.yml`
+- **Commit:** 83ed56a
+
+## 2026-11-04 — Audience: customer-list download became a protected zip
+- **Issue:** REG-AUD-17 uploaded a zip instead of a CSV.
+- **Root cause:** "Download Customer List" now returns a password-protected zip (workspace ID as password).
+- **Fix:** Extract the zip with `@zip.js/zip.js` and upload the CSV inside. Also added Engagement/Summary
+  screenshots to the Campaign E2E verify step.
+- **Files:** `src/pages/audience.page.ts`, `src/pages/campaign-report.page.ts`, `src/steps/campaign-e2e.steps.ts`
+- **Commit:** 1b6e04c
+
+## 2026-11-04 — CI: runner image not supported by Playwright
+- **Issue:** CI failed on `ubuntu-latest`.
+- **Root cause:** `ubuntu-latest` moved to 26.04, which Playwright 1.59 does not support.
+- **Fix:** Pin jobs to `ubuntu-24.04`.
+- **Commit:** c9ac4c9
+
+## 2026-10-29 — Campaign E2E: C6 control group could not be set
+- **Issue:** C6 failed: control-group input was read-only.
+- **Root cause:** With the Open goal the control-group input is read-only.
+- **Fix:** Use the Login goal, then audience → Preview → 50%; wait up to 20 s for the input to become editable.
+  Default no-extra-send window lowered from 10 to 5 minutes.
+- **Files:** `features/e2e/campaign-execution.feature`, `src/pages/campaign.page.ts`,
+  `src/steps/campaign-e2e.steps.ts`, `src/steps/campaign.steps.ts`
+- **Verified:** On Dev, all 7 Campaign E2E cases pass.
+- **Commit:** 7df32bc
