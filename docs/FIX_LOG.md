@@ -17,6 +17,36 @@ Entry template:
 
 ---
 
+## 2026-12-04 — Workflow E2E: publish refused with "Active Workflow limit reached"
+- **Issue:** WF-08 failed in CI run 47287816590: after Activate the workflow stayed in Draft ("Record the published
+  E2E workflow" timed out after 3 min). The screenshot showed the "Active Workflow limit reached" popup.
+- **Root cause:** App bug ([1amxvnb8ctx](https://app.clickup.com/t/1amxvnb8ctx)): the app shows this popup for any
+  status 503 from `POST /api/workflow/<id>/activate`, while the brand was far below its limit (3 of 250). The test
+  checked for the popup only 2 s after confirming, so it missed it and failed later without the reason.
+- **Fix:** The publish step waits for the activate API response. When refused it attaches a screenshot and the API
+  response (HTTP status, app status, message, body), dismisses the popup, waits 15 s and tries once more; a second
+  refusal fails the step at once with the server message. Used by "Publish the E2E workflow" and the duplicate publish.
+- **Files:** `src/pages/workflow.page.ts`, `src/steps/workflow-e2e.steps.ts`
+- **Verified:** WF-01 create on Demo published on the first attempt (success path). The refused path cannot be
+  triggered on purpose.
+
+## 2026-12-04 — Workflow E2E: cleanup could not delete a scheduled workflow
+- **Issue:** Cleanup failed with a 60 s timeout clicking "Delete workflow".
+- **Root cause:** Delete is disabled while a workflow is scheduled (published, start time not reached); the cleanup
+  set only active workflows inactive before deleting.
+- **Fix:** Set the workflow inactive first when it is active or scheduled.
+- **Files:** `src/steps/workflow-e2e.steps.ts`
+- **Verified:** Cleanup passed on Demo and removed the WF-01 test workflow and audience.
+
+## 2026-12-04 — Audience: REG-AUD-19 history log rows not found
+- **Issue:** REG-AUD-19 failed in CI: "History log panel is empty or not visible", although the History Logs flyout
+  showed entries.
+- **Root cause:** The app changed the history table markup (plain `td` cells); the old selector
+  `tr:nth-of-type(1) span > span.block` no longer matched.
+- **Fix:** Select the first row's timestamp cell inside the "History Logs" dialog.
+- **Files:** `src/pages/audience.page.ts`
+- **Verified:** REG-AUD-19 passed on Demo (9/9 steps).
+
 ## 2026-12-04 — Login: app moved to passkey-only sign-in
 - **Issue:** Every scenario failed at the login step. The login page no longer has email/password, only
   "Sign in with passkey", Google, Microsoft and "Recover access".

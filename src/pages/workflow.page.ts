@@ -1,5 +1,15 @@
 import { BasePage } from './base.page';
 
+/** What the app's activate API answered when a workflow was published. */
+export interface PublishResult {
+    ok: boolean;
+    url: string;              // request path, e.g. /en/api/workflow/<id>/activate
+    httpStatus: number;
+    appStatus: number | null; // "status" field of the JSON body (503 = app shows "Active Workflow limit reached")
+    message: string;          // "message" field of the JSON body
+    body: string;             // response body (first 2000 chars)
+}
+
 /**
  * WorkflowPage â€” encapsulates all Workflow module selectors and actions.
  */
@@ -594,6 +604,33 @@ export class WorkflowPage extends BasePage {
             btn.click(),
         ]);
         await this.pause(2000);
+    }
+
+    /**
+     * Click the publish confirmation and wait for the app's activate call (POST /api/workflow/<id>/activate).
+     * The app treats the workflow as published only when the JSON body has `data`; when the body's `status` is 503
+     * it shows the "Active Workflow limit reached" popup instead (the workflow stays a draft).
+     */
+    async confirmPublishAndWaitForResult(timeoutMs = 120000): Promise<PublishResult> {
+        const btn = this.page.locator(this.sel.publishConfirm).first();
+        await btn.waitFor({ state: 'visible', timeout: 20000 });
+        const responsePromise = this.page.waitForResponse(
+            (r) => r.request().method() === 'POST' && /\/api\/workflow\/[^/]+\/activate$/.test(new URL(r.url()).pathname),
+            { timeout: timeoutMs });
+        await btn.click();
+        const response = await responsePromise;
+        const body = await response.text().catch((): string => '');
+        const json = ((): any => { try { return JSON.parse(body); } catch { return null; } })();
+        const ok = response.ok() && !!json?.data;
+        if (ok) await this.page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+        return {
+            ok,
+            url: new URL(response.url()).pathname,
+            httpStatus: response.status(),
+            appStatus: typeof json?.status === 'number' ? json.status : null,
+            message: typeof json?.message === 'string' ? json.message : '',
+            body: body.slice(0, 2000),
+        };
     }
 
     // â”€â”€â”€ Error Handling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

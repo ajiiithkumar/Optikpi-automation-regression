@@ -168,7 +168,8 @@ export class AudiencePage extends BasePage {
         csvFileInput:            "#selectFile",
         createNewCampaignBtn: "[data-testid='audience-listView-tableList-dropdownIcon-1-create-new-campaign']",
         viewHistoryLogBtn: "[data-testid='audience-listView-tableList-dropdownIcon-1-view-history-log']",
-        historyLogEntry:   "tr:nth-of-type(1) span > span.block",
+        // First row (timestamp cell) of the "History Logs" flyout table
+        historyLogEntry:   "//*[@role='dialog'][.//*[normalize-space()='History Logs']]//tbody/tr[1]/td[1][string-length(normalize-space()) > 0]",
         reportIcon: "xpath=//*[@data-testid='audience-listView-tableList-reportIcon-1' or @data-test-id='audience-listView-tableList-reportIcon-1']/svg",
     };
 

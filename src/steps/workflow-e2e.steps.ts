@@ -258,13 +258,51 @@ async function chooseWindow(world: PlaywrightWorld): Promise<{ start: Date; end:
     return { start, end };
 }
 
+const PUBLISH_ATTEMPTS = 2;
+// No signal tells when the app will accept the activation again; give it a short break before the retry.
+const PUBLISH_RETRY_WAIT_MS = 15000;
+
+/**
+ * Publish dialog -> start/end window -> confirm, and check what the app's activate API answered.
+ * When the app refuses (e.g. "Active Workflow limit reached" popup, activate API status 503) the screenshot and the
+ * API response are attached to the report as bug evidence, the popup is dismissed and the publish is tried once more.
+ */
+async function publishWithRetry(world: PlaywrightWorld, label: string, workflowName: string): Promise<{ start: Date; end: Date }> {
+    const workflow = getWorkflowPage(world);
+    let lastError = '';
+    for (let attempt = 1; attempt <= PUBLISH_ATTEMPTS; attempt++) {
+        await workflow.clickPublish();
+        const window = await chooseWindow(world);
+        const result = await workflow.confirmPublishAndWaitForResult();
+        if (result.ok) {
+            if (attempt > 1) ExtentTestManager.logInfo(`${label}: published on attempt ${attempt}/${PUBLISH_ATTEMPTS}`);
+            return window;
+        }
+        await workflow.pause(2000); // the popup renders right after the response
+        await captureScreenshot(world, { label: `${label}: activation refused (attempt ${attempt})`, filePrefix: 'WF-E2E-ACTIVATE-REFUSED', attachToReport: true });
+        const popup = await workflow.checkLimitReachedPopup(); // also dismisses it
+        const evidence = [
+            `${label}: workflow activation refused (attempt ${attempt}/${PUBLISH_ATTEMPTS})`,
+            `Workflow: ${workflowName}`,
+            `Time (UTC): ${new Date().toISOString()}`,
+            `Request: POST ${result.url}`,
+            `HTTP status: ${result.httpStatus}`,
+            `App status: ${result.appStatus ?? 'n/a'}`,
+            `App message: ${result.message || '(none)'}`,
+            `Popup: ${popup.found ? popup.message.replace(/\s+/g, ' ').trim() : '(none)'}`,
+            `Response body: ${result.body}`,
+        ].join('\n');
+        await world.attach(evidence, 'text/plain');
+        lastError = `activate API returned HTTP ${result.httpStatus}, app status ${result.appStatus ?? 'n/a'}` +
+            `${result.message ? ` ("${result.message}")` : ''}${popup.found ? `; popup: ${popup.message.replace(/\s+/g, ' ').trim()}` : ''}`;
+        ExtentTestManager.logInfo(`${label}: activation refused on attempt ${attempt}/${PUBLISH_ATTEMPTS}: ${lastError}`);
+        if (attempt < PUBLISH_ATTEMPTS) await new Promise((r) => setTimeout(r, PUBLISH_RETRY_WAIT_MS));
+    }
+    throw new Error(`${label} was not published after ${PUBLISH_ATTEMPTS} attempts: ${lastError}`);
+}
+
 Then('Publish the E2E workflow', async function (this: PlaywrightWorld) {
-    const workflow = getWorkflowPage(this);
-    await workflow.clickPublish();
-    const { start, end } = await chooseWindow(this);
-    await workflow.confirmPublish();
-    const { found, message } = await workflow.checkLimitReachedPopup();
-    if (found) throw new Error(`Workflow was not published: ${message}`);
+    const { start, end } = await publishWithRetry(this, 'Workflow', this['currentWorkflowTitle']);
     const name = this['currentWorkflowTitle'];
     updateCase(caseId(this), (c) => {
         c.workflow = { name, publishedAt: new Date().toISOString(), startAt: start.toISOString(), endAt: end.toISOString(), delayConfig: this['workflowDelayConfig'] };
@@ -776,11 +814,7 @@ Then('Duplicate the E2E workflow and publish the copy', LONG_STEP, async functio
     await workflow.openRowMenu(original.name);
     await workflow.clickRowDuplicate();
     await workflow.confirmDuplicate(name);
-    await workflow.clickPublish();
-    const { start } = await chooseWindow(this);
-    await workflow.confirmPublish();
-    const { found, message } = await workflow.checkLimitReachedPopup();
-    if (found) throw new Error(`Duplicated workflow was not published: ${message}`);
+    const { start } = await publishWithRetry(this, 'Duplicated workflow', name);
     const report = getReport(this);
     const summary = await pollUntil(() => report.findWorkflowByName(name), (w) => !!w && w.status !== 'draft',
         { description: `duplicated workflow "${name}" to be published`, timeoutMs: 3 * 60 * 1000, intervalMs: 10000 });
@@ -951,7 +985,8 @@ async function deleteWorkflow(world: PlaywrightWorld, name: string): Promise<voi
     const workflow = getWorkflowPage(world);
     const report = getReport(world);
     await getNav(world).navigateTo('Workflow');
-    if ((await report.findWorkflowByName(name))?.status === 'active') {
+    // Delete is disabled while a workflow is active or scheduled (published, start time not reached yet).
+    if (['active', 'scheduled'].includes((await report.findWorkflowByName(name))?.status ?? '')) {
         await workflow.openRowMenu(name);
         await workflow.clickRowSetInactive();
         await getNav(world).navigateTo('Workflow');
