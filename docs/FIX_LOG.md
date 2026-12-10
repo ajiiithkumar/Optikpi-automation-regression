@@ -17,6 +17,24 @@ Entry template:
 
 ---
 
+## 2026-12-08 — Workflow E2E: run all 9 cases in parallel (about 2 h to about 1 h)
+- **Issue:** The Workflow E2E run took about 2 hours.
+- **Root cause:** `scripts/workflow-e2e-batches.js` ran WF-01..09 in 3 batches of 3, one after another. Each
+  batch waits for publish, enrollment, the 15-minute Delay (minimum allowed in the app) and the allowance,
+  about 35-45 min per batch. The cases already use separate customers (wf_user_01..18, no overlap), so the
+  batches were not needed.
+- **Fix:** One batch of all 9 cases by default, threads = batch size (9). `WF_E2E_BATCH_SIZE` can split it
+  again (e.g. 3) on a small machine. CI `PARALLEL_THREADS` set to 9.
+- **Follow-up (WF-07):** In the parallel run WF-07 Create failed: "Add values" search box not visible after
+  15 s. Under load the click on the audience values button landed before the button was ready and the dialog
+  never opened (WF-07 is the only case that builds a new audience). `AudiencePage` now clicks the values
+  button again (up to 3 times) until the search box opens.
+- **Files:** `scripts/workflow-e2e-batches.js`, `.github/workflows/workflow-e2e.yml`, `src/pages/audience.page.ts`
+- **Verified:** Demo, 10-12-2026, local: all 9 cases in parallel finished in 51 min, 16/18 passed (WF-07
+  Create failed as above). After the fix WF-07 Create + Verify re-run on Demo: 2/2 passed. Cleanup passed.
+  Note: in a terminal where `PARALLEL_THREADS=1` was set earlier, set `PARALLEL_THREADS=9` explicitly.
+- **Commit:** (pending)
+
 ## 2026-12-04 — Workflow E2E: publish refused with "Active Workflow limit reached"
 - **Issue:** WF-08 failed in CI run 47287816590: after Activate the workflow stayed in Draft ("Record the published
   E2E workflow" timed out after 3 min). The screenshot showed the "Active Workflow limit reached" popup.

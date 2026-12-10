@@ -1,14 +1,17 @@
 'use strict';
 
 /**
- * Workflow E2E in batches (CI and local): runs features/e2e/workflow-execution.feature three cases at a time,
- * so every Verify starts within minutes of its workflow going live (timer and edit cases depend on that).
+ * Workflow E2E (CI and local): runs features/e2e/workflow-execution.feature with all 9 cases in one parallel
+ * batch by default. Every case uses its own wf_user_* customers (01..18, no overlap), so the cases do not
+ * affect each other, and every Verify starts within minutes of its workflow going live.
+ * WF_E2E_BATCH_SIZE splits the run into smaller batches run one after another (e.g. 3 on a small machine).
  * After the batches it deletes the shared audiences this run created and merges the batch summaries into
  * reports/run-summary.json for scripts/slack-report.js.
  *
  * Usage: node scripts/workflow-e2e-batches.js            (all batches)
  *        node scripts/workflow-e2e-batches.js 1 3        (only batches 1 and 3)
- * Env:   E2E_STATE_DIR (default data/workflow-e2e-state), PARALLEL_THREADS (default 4), BASE_URL via .env
+ * Env:   E2E_STATE_DIR (default data/workflow-e2e-state), WF_E2E_BATCH_SIZE (default 9),
+ *        PARALLEL_THREADS (default = batch size; needs that many login accounts), BASE_URL via .env
  * Exit:  1 when any batch or the cleanup failed.
  */
 
@@ -16,17 +19,16 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const BATCHES = [
-    ['01', '02', '03'],
-    ['04', '05', '06'],
-    ['07', '08', '09'],
-];
+const CASES = ['01', '02', '03', '04', '05', '06', '07', '08', '09'];
+const batchSize = Math.max(1, parseInt(process.env.WF_E2E_BATCH_SIZE || String(CASES.length), 10) || CASES.length);
+const BATCHES = [];
+for (let i = 0; i < CASES.length; i += batchSize) BATCHES.push(CASES.slice(i, i + batchSize));
 
 const root = process.cwd();
 const reportsDir = path.join(root, 'reports');
 const summaryFile = path.join(reportsDir, 'run-summary.json');
 const stateDir = process.env.E2E_STATE_DIR || 'data/workflow-e2e-state';
-const threads = process.env.PARALLEL_THREADS || '4';
+const threads = process.env.PARALLEL_THREADS || String(batchSize);
 const cucumber = path.join(root, 'node_modules', '@cucumber', 'cucumber', 'bin', 'cucumber.js');
 const only = process.argv.slice(2).map(Number).filter(Boolean);
 const startedAt = new Date().toISOString();

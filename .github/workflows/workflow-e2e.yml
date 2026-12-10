@@ -1,8 +1,8 @@
 name: OptiKPI Workflow E2E Tests
 
 # Manual run. Workflow execution E2E (WF-01..09) on the environment in ENV_FILE (Demo): publishes real
-# workflows and follows the wf_user_* test users through Delay / Branch / Action / Exit. Runs in 3 batches of
-# 3 cases (scripts/workflow-e2e-batches.js) so every Verify starts soon after its workflow goes live, then
+# workflows and follows the wf_user_* test users through Delay / Branch / Action / Exit. Runs all 9 cases in
+# parallel (scripts/workflow-e2e-batches.js, each case has its own wf_user_* customers), then
 # deletes the workflows and audiences the run created. Uses its own logins (USERS_CONFIG_WORKFLOW_JSON, falls
 # back to USERS_CONFIG_JSON).
 on:
@@ -20,7 +20,7 @@ jobs:
 
     env:
       HEADLESS: "true"
-      PARALLEL_THREADS: "4"
+      PARALLEL_THREADS: "9"
       CI: "true"
       TZ: Asia/Kolkata
       E2E_STATE_DIR: data/workflow-e2e-state

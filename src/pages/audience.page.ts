@@ -390,12 +390,25 @@ export class AudiencePage extends BasePage {
         await this.clickConditionIsOneOf();
     }
 
-    async selectCustomerPropertiesValueslevel1Btn() {
-        await this.clickLast(this.sel.CustomerPropertiesValueslevel1Btn);
+    async selectCustomerPropertiesValueslevel1Btn(): Promise<void> {
+        await this.openValuesDialog(this.sel.CustomerPropertiesValueslevel1Btn);
     }
 
-    async clickAddValuesBtn() {
-        await this.clickLast(this.sel.CustomerPropertiesValueslevel2Btn);
+    async clickAddValuesBtn(): Promise<void> {
+        await this.openValuesDialog(this.sel.CustomerPropertiesValueslevel2Btn);
+    }
+
+    /**
+     * Clicks a values button and waits for the "Add values" search box. Under load (parallel runs, slow Demo)
+     * the first click can land before the button is ready and the dialog never opens, so it clicks again.
+     */
+    private async openValuesDialog(buttonSelector: string): Promise<void> {
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            await this.clickLast(buttonSelector);
+            if (await this.isVisible(this.sel.searchField, 15000)) return;
+            if (attempt < 3) await this.pause(1000);
+        }
+        throw new Error('The "Add values" dialog (search box) did not open after 3 clicks on the values button');
     }
 
     async enterUserIdValue(userId: string) {
