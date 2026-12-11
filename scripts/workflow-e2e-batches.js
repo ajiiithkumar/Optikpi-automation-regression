@@ -20,15 +20,33 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const CASES = ['01', '02', '03', '04', '05', '06', '07', '08', '09'];
-const batchSize = Math.max(1, parseInt(process.env.WF_E2E_BATCH_SIZE || String(CASES.length), 10) || CASES.length);
+const root = process.cwd();
+
+// Every running case holds its own login account, so never run more cases at once than there are accounts
+// (otherwise the extra cases fail with "Timed out acquiring a user").
+function countLoginAccounts() {
+    try {
+        const cfg = JSON.parse(fs.readFileSync(path.join(root, 'data', 'users-config', 'users.json'), 'utf8'));
+        const users = Array.isArray(cfg) ? cfg : cfg.users;
+        return Array.isArray(users) && users.length ? users.length : CASES.length;
+    } catch {
+        return CASES.length;
+    }
+}
+const accounts = countLoginAccounts();
+const requested = Math.max(1, parseInt(process.env.WF_E2E_BATCH_SIZE || String(CASES.length), 10) || CASES.length);
+const batchSize = Math.min(requested, accounts);
 const BATCHES = [];
 for (let i = 0; i < CASES.length; i += batchSize) BATCHES.push(CASES.slice(i, i + batchSize));
 
-const root = process.cwd();
 const reportsDir = path.join(root, 'reports');
 const summaryFile = path.join(reportsDir, 'run-summary.json');
 const stateDir = process.env.E2E_STATE_DIR || 'data/workflow-e2e-state';
-const threads = process.env.PARALLEL_THREADS || String(batchSize);
+const threads = String(Math.min(parseInt(process.env.PARALLEL_THREADS || String(batchSize), 10) || batchSize, batchSize));
+console.log(`[workflow-e2e] ${accounts} login account(s): ${BATCHES.length} batch(es) of up to ${batchSize} case(s), ${threads} thread(s)`);
+if (accounts < CASES.length) {
+    console.log(`[workflow-e2e] Add ${CASES.length - accounts} more login account(s) to run all ${CASES.length} cases at once.`);
+}
 const cucumber = path.join(root, 'node_modules', '@cucumber', 'cucumber', 'bin', 'cucumber.js');
 const only = process.argv.slice(2).map(Number).filter(Boolean);
 const startedAt = new Date().toISOString();
