@@ -413,12 +413,14 @@
     Then Verify the history log panel is visible with entries
 
   @Regression @Audience @REG-AUD-20
+  # Uses the REG-AUD-01 audience (User ID is one of user_001): its report list is ready within a minute.
+  # REG-AUD-16's audience holds every customer (~97k), and its report list takes longer to fill than this test runs.
   Scenario: View Report icon opens Audience report page
     Given I log in for module "Audience"
     Then I close the announcement popup if it appears
     When I navigate to "Audience"
     Then I should see the "Audience" page
-    Then Filter the Audience with the saved Audience title from "REG-AUD-16"
+    Then Filter the Audience with the saved Audience title from "existingAudience"
     Then Click the report icon on the first audience row
     Then Verify the audience report page loads successfully
     Then Search and verify the user ID in the report page list

@@ -1430,30 +1430,33 @@ export class AudiencePage extends BasePage {
         return rowCount > 0;
     }
 
-    async searchAndVerifyUserInReportList(userId: string): Promise<boolean> {
-        // Use the specific testid provided for the search input
+    /**
+     * Search the audience report customer list for a user. A just-published audience builds its
+     * report list in the background, so when the user is not there yet, reload the page and
+     * search again until totalTimeoutMs runs out.
+     */
+    async searchAndVerifyUserInReportList(userId: string, totalTimeoutMs = 180000): Promise<boolean> {
         const searchInput = this.page.getByTestId('search-data');
-        
-        // Give the page plenty of time to load the search box initially
-        await searchInput.waitFor({ state: 'visible', timeout: 20000 });
-        await searchInput.scrollIntoViewIfNeeded();
-        
-        console.log(`[Search] Entering userId: ${userId}`);
-        await searchInput.fill('');
-        await searchInput.fill(userId);
-        await searchInput.press('Enter');
-        
-        // Wait dynamically for the user row to appear instead of hardcoded pause
-        console.log(`[Search] Waiting for user row to appear in the table...`);
         const userRow = this.page.locator(`td:has-text("${userId}")`).first();
-        
-        try {
-            // Give the server plenty of time to fetch and render the filtered list
-            await userRow.waitFor({ state: 'visible', timeout: 30000 });
-            return true;
-        } catch (e) {
-            console.error(`[Search] User ${userId} did not appear in time.`);
-            return false;
+        const deadline = Date.now() + totalTimeoutMs;
+
+        for (let attempt = 1; ; attempt++) {
+            await searchInput.waitFor({ state: 'visible', timeout: 20000 });
+            await searchInput.scrollIntoViewIfNeeded();
+            console.log(`[Search] Attempt ${attempt}: entering userId ${userId}`);
+            await searchInput.fill('');
+            await searchInput.fill(userId);
+            await searchInput.press('Enter');
+
+            const found = await userRow.waitFor({ state: 'visible', timeout: 30000 })
+                .then(() => true).catch(() => false);
+            if (found) return true;
+            if (Date.now() >= deadline) {
+                console.error(`[Search] User ${userId} not in the report list after ${Math.round(totalTimeoutMs / 1000)} s.`);
+                return false;
+            }
+            console.log(`[Search] User ${userId} not listed yet; reloading the report page...`);
+            await this.page.reload({ waitUntil: 'domcontentloaded' });
         }
     }
 

@@ -961,7 +961,8 @@ Then('Click the modal submit button and wait for the download to complete', asyn
     ExtentTestManager.logPass(`Download completed. File saved to: ${filePath}`);
 });
 
-Then('Search and verify the user ID in the report page list', async function (this: PlaywrightWorld) {
+// Longer timeout: the page object reloads the report for up to 3 min while a new audience's list is built.
+Then('Search and verify the user ID in the report page list', { timeout: 240000 }, async function (this: PlaywrightWorld) {
     let userId = this['currentAudienceUserIds']?.[0];
     if (!userId) {
         // Fallback to default user if not passed through context

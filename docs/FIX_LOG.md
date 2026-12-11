@@ -35,6 +35,21 @@ Entry template:
   Note: in a terminal where `PARALLEL_THREADS=1` was set earlier, set `PARALLEL_THREADS=9` explicitly.
 - **Commit:** (pending)
 
+## 2026-12-11 — Audience: REG-AUD-20 user not found in the report list
+- **Issue:** REG-AUD-20 failed in CI (run 47810755879 and the 11-12 regression run): "Failed to find user
+  user_001 in report list". All other 54 scenarios passed.
+- **Root cause:** REG-AUD-20 opened the report of the audience REG-AUD-16 had just published. REG-AUD-16 uses
+  "User ID is not empty", so that audience holds every customer (96,899 on Demo). The report list reads the
+  customer profiles tagged with the audience id, and Demo tags ~97k profiles in the background for longer than
+  the test runs, so `user_001` was not listed yet. Checked on Demo: an hour later the same audiences list
+  96,899 customers and `user_001` is found. A first fix that only reloaded for 3 min did not help.
+- **Fix:** REG-AUD-20 now uses the REG-AUD-01 audience (`existingAudience`: User ID is one of user_001), whose
+  report list is ready within a minute. The report search still reloads and retries for up to 3 min (step
+  timeout 4 min) as a safety net.
+- **Files:** `features/audience.feature`, `src/pages/audience.page.ts`, `src/steps/audience.steps.ts`
+- **Verified:** Demo, 11-12-2026, local: `@REG-AUD-01 or @REG-AUD-20` in parallel (2 threads): 2/2 passed,
+  user_001 found in the report list.
+
 ## 2026-12-04 — Workflow E2E: publish refused with "Active Workflow limit reached"
 - **Issue:** WF-08 failed in CI run 47287816590: after Activate the workflow stayed in Draft ("Record the published
   E2E workflow" timed out after 3 min). The screenshot showed the "Active Workflow limit reached" popup.
