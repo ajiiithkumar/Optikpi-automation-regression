@@ -1,12 +1,19 @@
 name: OptiKPI Regression Tests
 
+# Manual run. Regression, Campaign E2E and Workflow E2E are separate workflows; each has its own test
+# logins (secrets USERS_CONFIG_JSON / USERS_CONFIG_CAMPAIGN_JSON / USERS_CONFIG_WORKFLOW_JSON), so they can run at
+# the same time without sharing an account.
 on:
   workflow_dispatch:
+
+concurrency:
+  group: optikpi-regression
+  cancel-in-progress: false
 
 jobs:
   regression-tests:
     name: Cucumber + Playwright - Audience & Campaign
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
 
     env:
@@ -29,7 +36,12 @@ jobs:
         run: npm ci
 
       - name: Install Chromium browser
-        run: npx playwright install --with-deps chromium
+        # The runner's default Ubuntu mirror (azure.archive.ubuntu.com) can be unreachable. Use the main
+        # Ubuntu archive; if the system packages still cannot be installed, install only the browser
+        # (downloaded from Playwright, not from Ubuntu).
+        run: |
+          sudo sed -i 's#http://azure.archive.ubuntu.com#http://archive.ubuntu.com#g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true
+          timeout 600 npx playwright install --with-deps chromium || npx playwright install chromium
 
       - name: Create required directories
         run: mkdir -p data/users-config
@@ -40,7 +52,11 @@ jobs:
       - name: Write users config from secret
         run: echo '${{ secrets.USERS_CONFIG_JSON }}' > data/users-config/users.json
 
-      - name: Run Audience and Campaign regression suite
+      - name: Reset test data
+        # names.json is a runtime store; start every CI run clean so no stale audience/campaign names are used.
+        run: echo '{}' > data/names.json
+
+      - name: Run regression suite
         id: run-tests
         continue-on-error: true
         run: npm run test:tag -- "@Regression"

@@ -267,6 +267,9 @@ Every bug fix must:
 2. Confirm the fix works as expected.
 3. Not break existing passing tests.
 4. Be verified by running the affected scenarios.
+5. Be recorded in `docs/FIX_LOG.md` (newest first: issue, root cause, fix, files, verified, commit).
+
+All project docs live in `docs/`; only `README.md` and `AGENTS.md` stay in the repository root.
 
 ## What NOT to Do
 
