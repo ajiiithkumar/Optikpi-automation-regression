@@ -746,9 +746,19 @@ export class WorkflowPage extends BasePage {
 
     /** Searches the list for the workflow and opens its row menu. */
     async openRowMenu(name: string): Promise<void> {
-        await this.searchWorkflow(name);
         const row = `//tr[.//*[normalize-space()='${name}' or @title='${name}']]`;
-        await this.waitForVisible(row, 20000);
+        // Under load the list can finish loading after the name is typed and show every workflow
+        // unfiltered (search box filled, row not on page 1). Clear, retype and press Enter, then check again.
+        for (let attempt = 1; ; attempt++) {
+            await this.waitForNetworkIdle(10000);
+            await this.fill(this.sel.filterSearch, '');
+            await this.searchWorkflow(name);
+            await this.page.locator(this.sel.filterSearch).first().press('Enter');
+            const shown = await this.page.locator(row).first()
+                .waitFor({ state: 'visible', timeout: 15000 }).then(() => true).catch(() => false);
+            if (shown) break;
+            if (attempt === 3) throw new Error(`Workflow "${name}" not shown in the list after searching ${attempt} times`);
+        }
         await this.click(`${row}${this.sel.rowMenuBtn}`);
         await this.pause(800);
     }

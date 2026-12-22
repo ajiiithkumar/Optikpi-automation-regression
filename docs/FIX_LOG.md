@@ -17,6 +17,24 @@ Entry template:
 
 ---
 
+## 2026-12-22 — Workflow E2E: cleanup could not find the workflow row to delete
+- **Issue:** CI Workflow E2E on Demo (22-12-2026): 15 of 18 passed. Verify WF-01, WF-02 and WF-09 passed all
+  their checks, then failed in "Set the E2E workflow inactive and delete it": `locator.waitFor: Timeout 20000ms
+  exceeded` waiting for the workflow row (`WorkflowPage.openRowMenu`). The 3 workflows stayed Active on Demo.
+- **Root cause:** The failure screenshots show the workflow name in the list search box but the list not
+  filtered ("All workflows 38/39", our workflow not on page 1). The name was typed while the list was still
+  loading; the late list load showed every workflow and the typed search was not applied. Intermittent: the
+  other 6 cases deleted fine with the same code.
+- **Fix:** `openRowMenu` waits for the network to settle, clears the search, types the name, presses Enter and
+  waits 15 s for the row; it retries this up to 3 times, then fails with a clear message.
+- **Files:** `src/pages/workflow.page.ts`
+- **Verified:** Local run on Demo: `openRowMenu` searched for a workflow from page 3 of the list (not on page 1)
+  and opened its row menu. `tsc --noEmit` clean. (The 4 workflows left by the CI run had already been removed
+  by the run's final cleanup step.)
+- **Commit:** (pending)
+
+---
+
 ## 2026-12-08 — Workflow E2E: run all 9 cases in parallel (about 2 h to about 1 h)
 - **Issue:** The Workflow E2E run took about 2 hours.
 - **Root cause:** `scripts/workflow-e2e-batches.js` ran WF-01..09 in 3 batches of 3, one after another. Each
