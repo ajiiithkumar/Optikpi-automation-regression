@@ -27,6 +27,9 @@ features/                   # Gherkin feature files (one per module)
   dashboard.feature
   settings.feature
   workflow.feature
+  e2e/
+    campaign-execution.feature   # Campaign E2E (send + Logs/Engagement checks)
+    workflow-execution.feature   # Workflow E2E (WF-01..09)
 config/
   cucumber.js               # Cucumber runner configuration
   parallel-run-config.json  # Parallel execution groups / prerequisites
@@ -57,16 +60,20 @@ src/
     runner.js               # Parallel execution orchestrator
   utils/
     helper.ts               # Shared utilities
+    passkey.ts              # Virtual passkey (WebAuthn) login support
+    app-error-watcher.ts    # Records app alerts/toasts/failed API calls for failed-step reports
     extent-test-manager.ts
     extent-manager.ts
     user-pool.ts            # Parallel user allocation with file locks
     casino-site-api.ts      # Casino API client for test data setup
 scripts/
   slack-report.js           # Posts run summary to Slack after a run
+  setup-passkey.ts          # One-time passkey registration per test account
+docs/                       # Project docs (see "Documentation" below)
 data/
   names.json                # Runtime test data store (reset each run)
   users-config/
-    users.json              # Test account credentials (not committed)
+    users.json              # Test accounts + passkeys (not committed)
 .env                        # Local environment variables (not committed)
 reports/                    # Generated reports and screenshots (gitignored)
 ```
@@ -107,20 +114,42 @@ SLACK_BOT_TOKEN=xoxb-...
 SLACK_CHANNEL_ID=C0XXXXXXXX
 ```
 
-Create `data/users-config/users.json` with test account credentials.
+Create `data/users-config/users.json` with the test accounts.
 
 **Shape must match what `user-pool.ts` reads:** a **`users` array**, not a bare list.
 
 ```json
 {
   "users": [
-    { "username": "user1@example.com", "password": "password1" },
-    { "username": "user2@example.com", "password": "password2" }
+    {
+      "username": "user1@example.com",
+      "passkeys": {
+        "demo.optikpi.com": { "credentialId": "...", "privateKey": "...", "userHandle": "...", "rpId": "demo.optikpi.com" }
+      }
+    }
   ]
 }
 ```
 
 If the file is a top-level array `[ ... ]`, you will see: *No users found … (expected `{ "users": [ ... ] }`.)*
+
+### Login: passkeys (no password login)
+
+The app has no email/password login any more, only "Sign in with passkey", Google and Microsoft. The tests log in
+with a **virtual passkey**: Chromium's virtual authenticator is loaded with the account's saved passkey before
+"Sign in with passkey" is clicked (`src/utils/passkey.ts`).
+
+Passkeys are **per site** (`demo.optikpi.com` ≠ `dev.optikpi.com`). Register one per account and site, once:
+
+```bash
+npm run passkey:setup -- --user <email>                      # uses the saved session in data/auth
+npm run passkey:setup -- --user <email> --link "<link>"      # link from the "Recover access" email
+npm run passkey:setup -- --user <email> --link "<link>" --first-name <f> --last-name <l>   # invitation link
+```
+
+Add `--base-url https://dev.optikpi.com/en` for another site. The passkey is written into `users.json`.
+It contains a **private key**: never commit it or paste it in chat. If an account has no passkey for the site,
+the login step fails with the command to run.
 
 ---
 
@@ -153,6 +182,13 @@ npm run test:tag -- "@Regression"
 
 ```bash
 npx cucumber-js -c config/cucumber.js --dry-run
+```
+
+### E2E suites
+
+```bash
+npm run test:campaign-e2e     # Campaign execution E2E
+npm run test:workflow-e2e     # Workflow execution E2E
 ```
 
 ### Serial run (single thread)
@@ -244,35 +280,37 @@ Optional: `REPORT_URL` (link to published report), `RUN_LABEL` (e.g. `Nightly`)
 
 ## CI/CD — GitHub Actions
 
-The workflow is **manually triggered only** — it does not run on push or pull request.
+Three workflows, all **manually triggered only** (no run on push or pull request). Each uses its own 4 test accounts
+so they can run at the same time.
+
+| Workflow | Runs | Users secret | Artifact |
+|---|---|---|---|
+| OptiKPI Regression Tests | `@Regression` | `USERS_CONFIG_JSON` | `test-reports` |
+| OptiKPI Campaign E2E Tests | `test:campaign-e2e` | `USERS_CONFIG_CAMPAIGN_JSON` | `campaign-e2e-reports` |
+| OptiKPI Workflow E2E Tests | `test:workflow-e2e:ci` | `USERS_CONFIG_WORKFLOW_JSON` | `workflow-e2e-reports` |
 
 ### Trigger a run
 
-**GitHub UI:**
-1. Go to **Actions** → **OptiKPI Smoke Tests**
-2. Click **Run workflow** → select branch `main` → **Run workflow**
-
-**Slack (via GitHub app subscription):**
-The `#bala-automation` channel is subscribed to `workflow_dispatch` notifications:
-```
-/github subscribe karthi2410/Optikpi-automation-smoke-test workflows:{event:"workflow_dispatch" branch:"main"}
-```
-Slack will notify the channel when a run starts and when it finishes.
+Go to **Actions** → pick the workflow → **Run workflow** → select the branch (e.g. `demo`) → **Run workflow**.
 
 ### Required GitHub Secrets
 
-Go to **Settings → Secrets and variables → Actions** and add:
+**Settings → Secrets and variables → Actions**:
 
 | Secret | Description |
 |---|---|
-| `ENV_FILE` | Full contents of your `.env` file |
-| `USERS_CONFIG_JSON` | Full contents of `data/users-config/users.json` |
+| `ENV_FILE` | Full contents of your `.env` file. `BASE_URL` must be the site the passkeys were set up for (Demo). |
+| `USERS_CONFIG_JSON` | `users.json` with the regression accounts **and their passkeys** |
+| `USERS_CONFIG_CAMPAIGN_JSON` | Same for the Campaign E2E accounts |
+| `USERS_CONFIG_WORKFLOW_JSON` | Same for the Workflow E2E accounts |
 | `SLACK_BOT_TOKEN` | Slack bot token (`xoxb-...`) |
-| `SLACK_CHANNEL_ID` | Slack channel ID (e.g. `C0AC6AV2LEM`) |
+| `SLACK_CHANNEL_ID` | Slack channel ID |
+
+After registering new passkeys, update the matching `USERS_CONFIG_*` secret.
 
 ### Artifacts
 
-Test reports are uploaded as a GitHub Actions artifact (`test-reports`) and retained for 14 days.
+Reports are uploaded as GitHub Actions artifacts and kept for 14 days.
 
 ---
 
@@ -327,3 +365,18 @@ const entry = await waitForNameEntryCompleted('existingAudience');
 ```
 
 Steps affected: `select the audience from the list`, `a Published Audience exists`, `an Audience exists in the list`, `Enter the Campaign Name in the search bar`, and related campaign reading steps.
+
+---
+
+## Documentation
+
+All project docs live in `docs/` (only `README.md` and `AGENTS.md` stay in the root):
+
+| File | What it holds |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | Coding rules (POM, steps, tags, test data) |
+| [`docs/FIX_LOG.md`](docs/FIX_LOG.md) | Every fix: issue, root cause, change, verification, commit |
+| [`docs/PROJECT_DOCUMENTATION.md`](docs/PROJECT_DOCUMENTATION.md) | Project overview |
+| [`docs/slack-report.md`](docs/slack-report.md) | Slack report |
+| [`docs/automation-coverage/`](docs/automation-coverage/) | Automation coverage dashboard and CSV |
+| `docs/Automation_Checklist_Updated.xlsx` | Automation checklist |
